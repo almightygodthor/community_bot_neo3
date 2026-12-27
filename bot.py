@@ -38,6 +38,7 @@ API = f"https://api.telegram.org/bot{TOKEN}"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "GTNeo3-OTA-Community-Bot/1.2"})
 CACHE = {}
+BOT_USERNAME = ""
 LOG = logging.getLogger("neo3bot")
 EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="neo3_bot")
 
@@ -615,7 +616,13 @@ def handle_message(message):
         return
 
     tokens = text.split()
-    cmd = tokens[0].split("@")[0].lower()
+    cmd_parts = tokens[0].split("@", 1)
+    cmd = cmd_parts[0].lower()
+    cmd_target = cmd_parts[1].lower() if len(cmd_parts) > 1 else ""
+
+    # Ignore commands explicitly addressed to another bot (e.g. /start@OtherBot)
+    if cmd_target and BOT_USERNAME and cmd_target != BOT_USERNAME:
+        return
 
     if cmd in ("/start", "/stockota", "/menu"):
         send(
@@ -719,9 +726,16 @@ def schedule_next_worker():
 
 
 def poll():
+    global BOT_USERNAME
     offset = 0
     deadline = time.monotonic() + WORKER_SECONDS
     tg("deleteWebhook", {"drop_pending_updates": True})
+    try:
+        me = tg("getMe")
+        BOT_USERNAME = (me.get("username") or "").lower()
+        LOG.info("Running as @%s", BOT_USERNAME)
+    except Exception:
+        LOG.exception("Failed to fetch bot username via getMe")
     tg("setMyCommands", {
         "commands": [
             {"command": "start", "description": "Open GT Neo 3 Stock OTA menu"},
